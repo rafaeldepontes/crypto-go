@@ -56,6 +56,10 @@ func (h *Hub) Broadcast(msg []byte) {
 	}
 
 	for ch := range h.clients {
-		ch <- trade
+		select {
+		case ch <- trade:
+		default:
+			h.log.Warn("client buffer full, dropping message")
+		}
 	}
 }
