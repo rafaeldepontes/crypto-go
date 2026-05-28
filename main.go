@@ -6,15 +6,23 @@ import (
 	"os"
 	"time"
 
+	"github.com/rafaeldepontes/crypto-go/internal/cryptos"
+	hs "github.com/rafaeldepontes/crypto-go/internal/hub"
 	"github.com/rafaeldepontes/crypto-go/internal/logger"
 )
 
+var hub *hs.Hub
+
 func main() {
+	log := logger.New()
+	hub = hs.NewHub(log.With("service", "hub"))
+	
+	go cryptos.StartWS(hub, log.With("service", "crypto-websocket"))
+
 	port := os.Getenv("BACKEND_PORT")
 	if port == "" {
 		port = "8080"
 	}
-	log := logger.New()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /cryptos", stockMiddleware)
@@ -34,12 +42,18 @@ func stockMiddleware(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	client := hub.Subscribe()
+	defer hub.Unsubscribe(client)
+
+	ctx := r.Context()
 	for {
-		// TODO: use a real api as soon as I find one...
-		fmt.Fprintf(w, "data: %s\n\n", time.Now().String())
-
-		flusher.Flush()
-
-		time.Sleep(1 * time.Second)
+		select {
+		case msg := <-client:
+			fmt.Fprintf(w, "{ \"data\": %s }\n", msg)
+			flusher.Flush()
+			time.Sleep(1 * time.Second)
+		case <-ctx.Done():
+			return
+		}
 	}
 }
